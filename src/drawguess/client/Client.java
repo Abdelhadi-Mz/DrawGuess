@@ -7,87 +7,91 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import javax.swing.SwingUtilities;
+
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/**
- * Connexion réseau côté joueur. Trois threads :
- *  - "dg-ecoute" lit les lignes du serveur et les passe à Swing avec invokeLater ;
- *  - "dg-envoi" envoie les commandes (l'interface ne bloque jamais sur le réseau) ;
- *  - le thread Swing (EDT) ne fait que l'affichage.
- */
+// Partie réseau du client.
+// - un thread d'écoute qui lit les messages du serveur
+// - un executor (1 thread) pour envoyer, comme ça l'interface ne bloque jamais
+// L'interface Swing est mise à jour seulement avec SwingUtilities.invokeLater
 public class Client {
-    private static final int DELAI_CONNEXION_MS = 4000;
 
-    private final DrawGuess fenetre;
-    private final ExecutorService envois = Executors.newSingleThreadExecutor(tache -> {
-        Thread t = new Thread(tache, "dg-envoi");
-        t.setDaemon(true);
-        return t;
-    });
+    private DrawGuess fenetre;
+    private ExecutorService envois = Executors.newSingleThreadExecutor();
+
+    // volatile car utilisés par plusieurs threads
     private volatile Socket socket;
     private volatile PrintWriter sortie;
-    private volatile boolean fermeParUtilisateur;
+    private volatile boolean fermeParLeJoueur = false;
 
     public Client(DrawGuess fenetre) {
         this.fenetre = fenetre;
     }
 
-    public void connecter(String hote, int port, String pseudo) {
-        Thread ecoute = new Thread(() -> ecouter(hote, port, pseudo), "dg-ecoute");
+    public void connecter(String adresse, int port, String pseudo) {
+        Thread ecoute = new Thread(() -> ecouter(adresse, port, pseudo));
         ecoute.setDaemon(true);
         ecoute.start();
     }
 
-    private void ecouter(String hote, int port, String pseudo) {
-        String raison = null;
+    private void ecouter(String adresse, int port, String pseudo) {
+        String erreur = null;
         boolean connecte = false;
-        try (Socket s = new Socket()) {
-            socket = s;
-            if (fermeParUtilisateur) return;
-            s.connect(new InetSocketAddress(hote, port), DELAI_CONNEXION_MS);
-            s.setTcpNoDelay(true);
+        try {
+            socket = new Socket();
+            socket.connect(new InetSocketAddress(adresse, port), 4000);   // 4 s max
+            socket.setTcpNoDelay(true);
             connecte = true;
-            BufferedReader entree = new BufferedReader(new InputStreamReader(s.getInputStream(), UTF_8));
-            sortie = new PrintWriter(new OutputStreamWriter(s.getOutputStream(), UTF_8), true);
+
+            BufferedReader entree = new BufferedReader(new InputStreamReader(socket.getInputStream(), UTF_8));
+            sortie = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), UTF_8), true);
             sortie.println(pseudo);
 
             String ligne;
             while ((ligne = entree.readLine()) != null) {
-                String recu = ligne;
-                SwingUtilities.invokeLater(() -> fenetre.recevoir(this, recu));
+                String message = ligne;
+                SwingUtilities.invokeLater(() -> fenetre.recevoir(this, message));
             }
         } catch (IOException e) {
-            if (!fermeParUtilisateur) {
-                raison = connecte
-                    ? "Connexion perdue avec le serveur."
-                    : "Impossible de joindre le serveur " + hote + ":" + port + ".";
+            if (!fermeParLeJoueur) {
+                if (connecte) {
+                    erreur = "Connexion perdue avec le serveur.";
+                } else {
+                    erreur = "Impossible de joindre le serveur " + adresse + ":" + port + ".";
+                }
             }
         } finally {
+            fermer();
             envois.shutdown();
-            String r = raison;
-            SwingUtilities.invokeLater(() -> fenetre.deconnecte(this, r));
+            String raison = erreur;
+            SwingUtilities.invokeLater(() -> fenetre.deconnecte(this, raison));
         }
     }
 
     public void envoyer(String ligne) {
         try {
             envois.execute(() -> {
-                PrintWriter s = sortie;
-                if (s != null) s.println(ligne);
+                if (sortie != null) {
+                    sortie.println(ligne);
+                }
             });
-        } catch (RejectedExecutionException dejaFerme) {
-            // Connexion terminée : la commande est ignorée.
+        } catch (RejectedExecutionException e) {
+            // la connexion est déjà fermée
         }
     }
 
-    public void fermer() {
-        fermeParUtilisateur = true;
-        Socket s = socket;
-        if (s != null) {
-            try {
-                s.close();
-            } catch (IOException ignored) {
+    public void deconnecter() {
+        fermeParLeJoueur = true;
+        fermer();
+    }
+
+    private void fermer() {
+        try {
+            if (socket != null) {
+                socket.close();
             }
+        } catch (IOException e) {
+            // rien
         }
     }
 }

@@ -9,16 +9,14 @@ import java.awt.image.BufferedImage;
 import java.util.function.Consumer;
 import javax.swing.JComponent;
 
-/**
- * La feuille de dessin. Le dessin est gardé dans une image de taille fixe (Protocole.LARGEUR × Protocole.HAUTEUR)
- * et affiché à l'échelle de la fenêtre : les coordonnées envoyées sont donc les mêmes pour tous,
- * quelle que soit la taille de l'écran de chacun.
- */
-class PanneauDessin extends JComponent {
+// La feuille de dessin.
+// Le dessin est dans une image de taille fixe (1000 x 700) qu'on agrandit ou réduit pour l'afficher,
+// comme ça les coordonnées envoyées sont les mêmes pour tout le monde, peu importe la taille de la fenêtre.
+public class PanneauDessin extends JComponent {
     private static final int L = Protocole.LARGEUR;
     private static final int H = Protocole.HAUTEUR;
 
-    private final BufferedImage image = new BufferedImage(L, H, BufferedImage.TYPE_INT_RGB);
+    private BufferedImage image = new BufferedImage(L, H, BufferedImage.TYPE_INT_RGB);
     private Consumer<String> envoi = ligne -> { };
     private boolean actif;
     private Color couleur = Theme.NUIT;
@@ -74,7 +72,7 @@ class PanneauDessin extends JComponent {
             couleur.getRGB() & 0xFFFFFF, taille));
     }
 
-    /** Trait reçu du serveur : "DRAW x1 y1 x2 y2 RRGGBB taille". */
+    // trait reçu du serveur : DRAW x1 y1 x2 y2 couleur taille
     void traitDistant(String ligne) {
         String[] p = ligne.split(" ");
         if (p.length != 7) return;
@@ -96,7 +94,7 @@ class PanneauDessin extends JComponent {
             g.drawLine(x1, y1, x2, y2);
         }
         g.dispose();
-        // Ne redessiner à l'écran que la petite zone touchée.
+        // on redessine seulement la petite zone modifiée (plus rapide)
         Rectangle z = zone();
         double e = z.width / (double) L;
         int m = (int) Math.ceil(t * e) + 3;
@@ -112,7 +110,7 @@ class PanneauDessin extends JComponent {
         repaint();
     }
 
-    /** Rectangle où l'image est affichée (même proportions, centrée). */
+    // zone où l'image est affichée (centrée, mêmes proportions)
     private Rectangle zone() {
         double echelle = Math.min(getWidth() / (double) L, getHeight() / (double) H);
         int w = (int) Math.round(L * echelle);

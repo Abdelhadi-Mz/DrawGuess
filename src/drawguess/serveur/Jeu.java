@@ -8,41 +8,25 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-/**
- * L'état de la partie, partagé par tous les threads du serveur.
- *
- * Qui appelle ce code ?
- *  - les threads de lecture des clients (un par joueur) : messages, traits, choix du mot ;
- *  - le thread "horloge" : une fois par seconde, il fait avancer le chrono et change de phase.
- * Toutes les méthodes publiques sont synchronized : un seul thread à la fois modifie la partie.
- * Les envois ne bloquent jamais (chaque joueur a sa propre file d'envoi, voir ClientHandler).
- */
+// Contient tout l'état de la partie.
+// Plusieurs threads l'utilisent en même temps (un par joueur + le thread horloge),
+// donc toutes les méthodes publiques sont synchronized.
 public class Jeu {
+
     enum Phase { LOBBY, CHOIX, DESSIN, FIN_TOUR, FIN_PARTIE }
 
-    static final int MANCHES = 3;            // chaque joueur dessine une fois par manche
-    static final int DUREE_CHOIX = 15;       // secondes
+    static final int MANCHES = 3;
+    // durées en secondes
+    static final int DUREE_CHOIX = 15;
     static final int DUREE_DESSIN = 80;
     static final int DUREE_FIN_TOUR = 6;
     static final int DUREE_FIN_PARTIE = 12;
-    static final int TRAITS_MAX = 30000;     // historique gardé pour ceux qui arrivent en cours de tour
+    static final int TRAITS_MAX = 30000;
 
-    private static final class Joueur {
-        final String pseudo;
-        final ClientHandler canal;
-        int score;
-        boolean trouve;
-
-        Joueur(String pseudo, ClientHandler canal) {
-            this.pseudo = pseudo;
-            this.canal = canal;
-        }
-    }
-
-    private final Map<String, Joueur> joueurs = new LinkedHashMap<>();
-    private final List<String> traits = new ArrayList<>();
-    private final Deque<String> aDessiner = new ArrayDeque<>();
-    private final Random hasard = new Random();
+    private Map<String, Joueur> joueurs = new LinkedHashMap<>();
+    private List<String> traits = new ArrayList<>();       // pour ceux qui arrivent pendant un dessin
+    private List<String> aDessiner = new ArrayList<>();    // ceux qui n'ont pas encore dessiné dans la manche
+    private Random random = new Random();
 
     private Phase phase = Phase.LOBBY;
     private int secondes;
@@ -51,29 +35,30 @@ public class Jeu {
     private String hote;
     private String dessinateur;
     private String mot;
-    private boolean[] revele;
+    private boolean[] lettresVisibles;
     private List<String> propositions = new ArrayList<>();
-    private boolean motsPerso = true;   // le dessinateur peut écrire son propre mot (réglé par l'hôte)
+    private boolean motsPerso = true;
 
     public Jeu() {
-        ScheduledExecutorService horloge = Executors.newSingleThreadScheduledExecutor(tache -> {
-            Thread t = new Thread(tache, "horloge-jeu");
-            t.setDaemon(true);
-            return t;
-        });
+        // thread horloge : appelle tick() toutes les secondes
+        ScheduledExecutorService horloge = Executors.newSingleThreadScheduledExecutor();
         horloge.scheduleAtFixedRate(this::tick, 1, 1, TimeUnit.SECONDS);
     }
 
-    // ───────────────────────────── Arrivées et départs ─────────────────────────────
+    // ---------- arrivée / départ ----------
 
-    public synchronized boolean rejoindre(String pseudo, ClientHandler canal) {
-        if (joueurs.containsKey(pseudo)) return false;
-        Joueur j = new Joueur(pseudo, canal);
+    public synchronized boolean rejoindre(String pseudo, ClientHandler connexion) {
+        if (joueurs.containsKey(pseudo)) {
+            return false;
+        }
+        Joueur j = new Joueur(pseudo, connexion);
         joueurs.put(pseudo, j);
-        if (hote == null) hote = pseudo;
+        if (hote == null) {
+            hote = pseudo;
+        }
 
-        canal.envoyer("WELCOME " + pseudo);
-        canal.envoyer("OPTION PERSO " + (motsPerso ? 1 : 0));
+        j.envoyer("WELCOME " + pseudo);
+        j.envoyer("OPTION PERSO " + (motsPerso ? 1 : 0));
         envoyerEtat(j);
         diffuser("SYS " + pseudo + " a rejoint la partie.");
         envoyerJoueurs();
@@ -81,10 +66,16 @@ public class Jeu {
     }
 
     public synchronized void quitter(String pseudo) {
-        if (joueurs.remove(pseudo) == null) return;
+        if (joueurs.remove(pseudo) == null) {
+            return;
+        }
         aDessiner.remove(pseudo);
         if (pseudo.equals(hote)) {
-            hote = joueurs.isEmpty() ? null : joueurs.keySet().iterator().next();
+            // le joueur suivant devient l'hôte
+            hote = null;
+            if (!joueurs.isEmpty()) {
+                hote = joueurs.keySet().iterator().next();
+            }
         }
         diffuser("SYS " + pseudo + " a quitté la partie.");
 
@@ -98,15 +89,19 @@ public class Jeu {
         envoyerJoueurs();
     }
 
-    // ───────────────────────────── Actions des joueurs ─────────────────────────────
+    // ---------- actions des joueurs ----------
 
     public synchronized void demarrer(String pseudo) {
-        if (!pseudo.equals(hote) || phase != Phase.LOBBY) return;
+        if (!pseudo.equals(hote) || phase != Phase.LOBBY) {
+            return;
+        }
         if (joueurs.size() < Protocole.JOUEURS_MIN) {
             envoyerA(pseudo, "SYS Il faut au moins " + Protocole.JOUEURS_MIN + " joueurs pour commencer.");
             return;
         }
-        for (Joueur j : joueurs.values()) j.score = 0;
+        for (Joueur j : joueurs.values()) {
+            j.setScore(0);
+        }
         manche = 1;
         aDessiner.clear();
         aDessiner.addAll(joueurs.keySet());
@@ -114,20 +109,26 @@ public class Jeu {
         tourSuivant();
     }
 
-    public synchronized void choisir(String pseudo, int index) {
-        if (phase != Phase.CHOIX || !pseudo.equals(dessinateur)) return;
-        if (index < 0 || index >= propositions.size()) return;
-        commencerDessin(propositions.get(index));
+    public synchronized void choisir(String pseudo, int numero) {
+        if (phase != Phase.CHOIX || !pseudo.equals(dessinateur)) {
+            return;
+        }
+        if (numero < 0 || numero >= propositions.size()) {
+            return;
+        }
+        commencerDessin(propositions.get(numero));
     }
 
-    /** Le dessinateur écrit son propre mot au lieu de choisir parmi les 3 propositions. */
-    public synchronized void choisirPerso(String pseudo, String saisi) {
-        if (phase != Phase.CHOIX || !pseudo.equals(dessinateur)) return;
+    // le dessinateur écrit son propre mot
+    public synchronized void choisirPerso(String pseudo, String texte) {
+        if (phase != Phase.CHOIX || !pseudo.equals(dessinateur)) {
+            return;
+        }
         if (!motsPerso) {
             envoyerA(pseudo, "CUSTOMERR Les mots personnalisés sont désactivés par l'hôte.");
             return;
         }
-        String m = saisi.strip().toLowerCase(Locale.ROOT);
+        String m = texte.trim().toLowerCase();
         if (!Protocole.motValide(m)) {
             envoyerA(pseudo, "CUSTOMERR Un seul mot de 3 à 20 lettres (tirets permis, ex. arc-en-ciel).");
             return;
@@ -136,35 +137,47 @@ public class Jeu {
         commencerDessin(m);
     }
 
-    /** L'hôte active ou désactive les mots personnalisés, dans le salon uniquement. */
+    // seulement l'hôte, et seulement dans le salon
     public synchronized void changerMotsPerso(String pseudo, boolean actif) {
-        if (!pseudo.equals(hote) || phase != Phase.LOBBY || actif == motsPerso) return;
+        if (!pseudo.equals(hote) || phase != Phase.LOBBY || actif == motsPerso) {
+            return;
+        }
         motsPerso = actif;
         diffuser("OPTION PERSO " + (actif ? 1 : 0));
         diffuser("SYS Mots personnalisés " + (actif ? "activés" : "désactivés") + " par l'hôte.");
     }
 
-    /** Un trait du dessinateur : on le garde (pour les retardataires) et on l'envoie aux autres. */
     public synchronized void dessiner(String pseudo, String trait) {
-        if (phase != Phase.DESSIN || !pseudo.equals(dessinateur)) return;
-        if (traits.size() < TRAITS_MAX) traits.add(trait);
+        if (phase != Phase.DESSIN || !pseudo.equals(dessinateur)) {
+            return;
+        }
+        if (traits.size() < TRAITS_MAX) {
+            traits.add(trait);
+        }
         diffuserSauf(pseudo, trait);
     }
 
     public synchronized void effacer(String pseudo) {
-        if (phase != Phase.DESSIN || !pseudo.equals(dessinateur)) return;
+        if (phase != Phase.DESSIN || !pseudo.equals(dessinateur)) {
+            return;
+        }
         traits.clear();
         diffuserSauf(pseudo, "CLEAR");
     }
 
     public synchronized void message(String pseudo, String texte) {
         Joueur j = joueurs.get(pseudo);
-        if (j == null) return;
+        if (j == null) {
+            return;
+        }
 
+        // en dehors du dessin c'est juste un chat normal
         if (phase != Phase.DESSIN) {
             diffuser("CHAT " + pseudo + "\t" + texte);
             return;
         }
+
+        // le dessinateur n'a pas le droit d'écrire le mot
         if (pseudo.equals(dessinateur)) {
             if (normaliser(texte).contains(normaliser(mot))) {
                 envoyerA(pseudo, "SYS Pas le droit d'écrire le mot !");
@@ -173,61 +186,77 @@ public class Jeu {
             }
             return;
         }
-        if (j.trouve) {
-            // Ceux qui ont trouvé discutent entre eux sans donner la réponse aux autres.
+
+        // ceux qui ont déjà trouvé parlent seulement entre eux (sinon ils donnent la réponse)
+        if (j.aTrouve()) {
             for (Joueur autre : joueurs.values()) {
-                if (autre.trouve || autre.pseudo.equals(dessinateur)) {
-                    autre.canal.envoyer("CHATOK " + pseudo + "\t" + texte);
+                if (autre.aTrouve() || autre.getPseudo().equals(dessinateur)) {
+                    autre.envoyer("CHATOK " + pseudo + "\t" + texte);
                 }
             }
             return;
         }
 
         String essai = normaliser(texte);
-        String cible = normaliser(mot);
-        if (essai.equals(cible)) {
-            j.trouve = true;
-            int points = 50 + 10 * Math.round(25f * secondes / DUREE_DESSIN);   // 50 à 300 selon la rapidité
-            j.score += points;
+        String reponse = normaliser(mot);
+        if (essai.equals(reponse)) {
+            j.setATrouve(true);
+            // plus on trouve vite, plus on gagne (entre 50 et 300)
+            int points = 50 + 10 * Math.round(25f * secondes / DUREE_DESSIN);
+            j.ajouterPoints(points);
             Joueur d = joueurs.get(dessinateur);
-            if (d != null) d.score += 50;
+            if (d != null) {
+                d.ajouterPoints(50);
+            }
             diffuser("GOOD " + pseudo + " a trouvé le mot ! (+" + points + ")");
-            j.canal.envoyer("WORD " + mot);
+            j.envoyer("WORD " + mot);
             envoyerJoueurs();
-            if (tousOntTrouve()) finTour("Tout le monde a trouvé !");
+            if (tousOntTrouve()) {
+                finTour("Tout le monde a trouvé !");
+            }
         } else {
             diffuser("CHAT " + pseudo + "\t" + texte);
-            if (cible.length() >= 4 && distance(essai, cible) == 1) {
-                j.canal.envoyer("CLOSE « " + texte + " » est très proche !");
+            // à une lettre près -> on prévient seulement ce joueur
+            if (reponse.length() >= 4 && distance(essai, reponse) == 1) {
+                j.envoyer("CLOSE « " + texte + " » est très proche !");
             }
         }
     }
 
-    // ───────────────────────────── Thread horloge ─────────────────────────────
+    // ---------- horloge ----------
 
     private void tick() {
-        // Une exception non attrapée arrêterait la tâche répétée pour toujours.
+        // si une exception sort d'ici, le ScheduledExecutorService arrête la tâche
+        // et le chrono ne marche plus, donc on attrape tout
         try {
-            avancer();
-        } catch (RuntimeException e) {
+            seconde();
+        } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    private synchronized void avancer() {
-        if (phase == Phase.LOBBY) return;
+    private synchronized void seconde() {
+        if (phase == Phase.LOBBY) {
+            return;
+        }
         secondes--;
         diffuser("TIME " + Math.max(secondes, 0) + " " + dureePhase);
 
         if (phase == Phase.DESSIN) {
-            // Indices : une lettre à mi-temps, une autre aux trois quarts.
-            if (secondes == DUREE_DESSIN / 2 || (secondes == DUREE_DESSIN / 4 && mot.length() >= 5)) {
-                revelerUneLettre();
+            // indices : une lettre à la moitié du temps, une autre au quart
+            if (secondes == DUREE_DESSIN / 2) {
+                revelerLettre();
             }
-            if (secondes <= 0) finTour("Temps écoulé !");
+            if (secondes == DUREE_DESSIN / 4 && mot.length() >= 5) {
+                revelerLettre();
+            }
+            if (secondes <= 0) {
+                finTour("Temps écoulé !");
+            }
         } else if (secondes <= 0) {
             if (phase == Phase.CHOIX) {
-                commencerDessin(propositions.get(hasard.nextInt(propositions.size())));
+                // il n'a pas choisi -> mot au hasard
+                commencerDessin(propositions.get(random.nextInt(propositions.size())));
             } else if (phase == Phase.FIN_TOUR) {
                 tourSuivant();
             } else if (phase == Phase.FIN_PARTIE) {
@@ -236,13 +265,15 @@ public class Jeu {
         }
     }
 
-    // ───────────────────────────── Enchaînement des phases ─────────────────────────────
+    // ---------- les phases ----------
 
     private void tourSuivant() {
         if (joueurs.size() < Protocole.JOUEURS_MIN) {
             retourLobby("Pas assez de joueurs : retour à la salle d'attente.");
             return;
         }
+
+        // on cherche le prochain dessinateur (qui est encore connecté)
         dessinateur = null;
         while (dessinateur == null) {
             if (aDessiner.isEmpty()) {
@@ -253,13 +284,17 @@ public class Jeu {
                 }
                 aDessiner.addAll(joueurs.keySet());
             }
-            String suivant = aDessiner.poll();
-            if (joueurs.containsKey(suivant)) dessinateur = suivant;
+            String suivant = aDessiner.remove(0);
+            if (joueurs.containsKey(suivant)) {
+                dessinateur = suivant;
+            }
         }
 
         mot = null;
         traits.clear();
-        for (Joueur j : joueurs.values()) j.trouve = false;
+        for (Joueur j : joueurs.values()) {
+            j.setATrouve(false);
+        }
         propositions = Mots.tirer(3);
         changerPhase(Phase.CHOIX, DUREE_CHOIX);
         diffuser("CLEAR");
@@ -268,10 +303,13 @@ public class Jeu {
         envoyerJoueurs();
     }
 
-    private void commencerDessin(String choisi) {
-        mot = choisi;
-        revele = new boolean[mot.length()];
-        for (int i = 0; i < mot.length(); i++) revele[i] = !Character.isLetter(mot.charAt(i));
+    private void commencerDessin(String motChoisi) {
+        mot = motChoisi;
+        // les tirets sont visibles dès le début, pas les lettres
+        lettresVisibles = new boolean[mot.length()];
+        for (int i = 0; i < mot.length(); i++) {
+            lettresVisibles[i] = !Character.isLetter(mot.charAt(i));
+        }
         changerPhase(Phase.DESSIN, DUREE_DESSIN);
         diffuser("STATE DESSIN " + dessinateur + " " + manche + " " + MANCHES);
         envoyerA(dessinateur, "WORD " + mot);
@@ -281,26 +319,43 @@ public class Jeu {
 
     private void finTour(String raison) {
         changerPhase(Phase.FIN_TOUR, DUREE_FIN_TOUR);
-        diffuser("STATE FIN_TOUR " + (mot == null ? "-" : mot));
-        diffuser("SYS " + raison + (mot == null ? "" : " Le mot était « " + mot + " »."));
-        for (Joueur j : joueurs.values()) j.trouve = false;
+        if (mot == null) {
+            diffuser("STATE FIN_TOUR -");
+            diffuser("SYS " + raison);
+        } else {
+            diffuser("STATE FIN_TOUR " + mot);
+            diffuser("SYS " + raison + " Le mot était « " + mot + " ».");
+        }
+        for (Joueur j : joueurs.values()) {
+            j.setATrouve(false);
+        }
         envoyerJoueurs();
     }
 
     private void finPartie() {
         dessinateur = null;
         changerPhase(Phase.FIN_PARTIE, DUREE_FIN_PARTIE);
+
+        // classement du meilleur au moins bon
         List<Joueur> classement = new ArrayList<>(joueurs.values());
-        classement.sort((a, b) -> b.score - a.score);
-        StringBuilder podium = new StringBuilder("PODIUM ");
+        classement.sort((a, b) -> b.getScore() - a.getScore());
+
+        String podium = "PODIUM ";
         for (int i = 0; i < classement.size(); i++) {
-            if (i > 0) podium.append(';');
-            podium.append(classement.get(i).pseudo).append(',').append(classement.get(i).score);
+            if (i > 0) {
+                podium += ";";
+            }
+            podium += classement.get(i).getPseudo() + "," + classement.get(i).getScore();
         }
         diffuser("STATE FIN_PARTIE");
-        diffuser(podium.toString());
-        boolean egalite = classement.size() > 1 && classement.get(1).score == classement.get(0).score;
-        diffuser("SYS Partie terminée ! " + (egalite ? "Égalité en tête !" : "Bravo " + classement.get(0).pseudo + " !"));
+        diffuser(podium);
+
+        Joueur premier = classement.get(0);
+        if (classement.size() > 1 && classement.get(1).getScore() == premier.getScore()) {
+            diffuser("SYS Partie terminée ! Égalité en tête !");
+        } else {
+            diffuser("SYS Partie terminée ! Bravo " + premier.getPseudo() + " !");
+        }
         envoyerJoueurs();
     }
 
@@ -310,10 +365,14 @@ public class Jeu {
         mot = null;
         traits.clear();
         aDessiner.clear();
-        for (Joueur j : joueurs.values()) j.trouve = false;
+        for (Joueur j : joueurs.values()) {
+            j.setATrouve(false);
+        }
         diffuser("CLEAR");
         diffuser("STATE LOBBY");
-        if (raison != null) diffuser("SYS " + raison);
+        if (raison != null) {
+            diffuser("SYS " + raison);
+        }
         envoyerJoueurs();
     }
 
@@ -324,112 +383,148 @@ public class Jeu {
         diffuser("TIME " + secondes + " " + dureePhase);
     }
 
-    /** Ce qu'un joueur qui arrive doit savoir pour afficher la partie en cours. */
+    // pour un joueur qui arrive en cours de partie
     private void envoyerEtat(Joueur j) {
-        ClientHandler c = j.canal;
-        switch (phase) {
-            case LOBBY:
-                c.envoyer("STATE LOBBY");
-                break;
-            case CHOIX:
-                c.envoyer("STATE CHOIX " + dessinateur + " " + manche + " " + MANCHES);
-                break;
-            case DESSIN:
-                c.envoyer("STATE DESSIN " + dessinateur + " " + manche + " " + MANCHES);
-                c.envoyer("HINT " + indice());
-                for (String t : traits) c.envoyer(t);
-                break;
-            case FIN_TOUR:
-                c.envoyer("STATE FIN_TOUR " + (mot == null ? "-" : mot));
-                break;
-            case FIN_PARTIE:
-                c.envoyer("STATE FIN_PARTIE");
-                break;
+        if (phase == Phase.LOBBY) {
+            j.envoyer("STATE LOBBY");
+            return;
         }
-        if (phase != Phase.LOBBY) c.envoyer("TIME " + secondes + " " + dureePhase);
+        if (phase == Phase.CHOIX) {
+            j.envoyer("STATE CHOIX " + dessinateur + " " + manche + " " + MANCHES);
+        } else if (phase == Phase.DESSIN) {
+            j.envoyer("STATE DESSIN " + dessinateur + " " + manche + " " + MANCHES);
+            j.envoyer("HINT " + indice());
+            // on lui renvoie tout le dessin déjà fait
+            for (String t : traits) {
+                j.envoyer(t);
+            }
+        } else if (phase == Phase.FIN_TOUR) {
+            j.envoyer("STATE FIN_TOUR " + (mot == null ? "-" : mot));
+        } else {
+            j.envoyer("STATE FIN_PARTIE");
+        }
+        j.envoyer("TIME " + secondes + " " + dureePhase);
     }
 
-    // ───────────────────────────── Outils ─────────────────────────────
+    // ---------- fonctions utiles ----------
 
     private boolean tousOntTrouve() {
         for (Joueur j : joueurs.values()) {
-            if (!j.pseudo.equals(dessinateur) && !j.trouve) return false;
+            if (!j.getPseudo().equals(dessinateur) && !j.aTrouve()) {
+                return false;
+            }
         }
         return true;
     }
 
-    private void revelerUneLettre() {
+    private void revelerLettre() {
         List<Integer> cachees = new ArrayList<>();
-        for (int i = 0; i < revele.length; i++) if (!revele[i]) cachees.add(i);
-        if (cachees.size() <= 1) return;   // on ne donne jamais la dernière lettre
-        revele[cachees.get(hasard.nextInt(cachees.size()))] = true;
-        for (Joueur j : joueurs.values()) {
-            if (!j.pseudo.equals(dessinateur) && !j.trouve) j.canal.envoyer("HINT " + indice());
-        }
-    }
-
-    /** "maison" avec le 'a' révélé donne "_ A _ _ _ _". */
-    private String indice() {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < mot.length(); i++) {
-            if (i > 0) sb.append(' ');
-            sb.append(revele[i] ? Character.toUpperCase(mot.charAt(i)) : '_');
-        }
-        return sb.toString();
-    }
-
-    /** Ignore majuscules, accents et tirets : "Arc en ciel" = "arc-en-ciel", "oeuf" = "œuf". */
-    static String normaliser(String s) {
-        String t = s.toLowerCase(Locale.ROOT).replace("œ", "oe").replace("æ", "ae");
-        t = Normalizer.normalize(t, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-        return t.replaceAll("[^a-z0-9]", "");
-    }
-
-    /** Nombre de lettres à changer pour passer de a à b (distance de Levenshtein). */
-    static int distance(String a, String b) {
-        int[] avant = new int[b.length() + 1];
-        int[] courant = new int[b.length() + 1];
-        for (int j = 0; j <= b.length(); j++) avant[j] = j;
-        for (int i = 1; i <= a.length(); i++) {
-            courant[0] = i;
-            for (int j = 1; j <= b.length(); j++) {
-                int cout = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
-                courant[j] = Math.min(Math.min(courant[j - 1] + 1, avant[j] + 1), avant[j - 1] + cout);
+        for (int i = 0; i < lettresVisibles.length; i++) {
+            if (!lettresVisibles[i]) {
+                cachees.add(i);
             }
-            int[] t = avant;
-            avant = courant;
-            courant = t;
         }
-        return avant[b.length()];
+        // on ne donne jamais la dernière lettre
+        if (cachees.size() <= 1) {
+            return;
+        }
+        int choix = cachees.get(random.nextInt(cachees.size()));
+        lettresVisibles[choix] = true;
+        for (Joueur j : joueurs.values()) {
+            if (!j.getPseudo().equals(dessinateur) && !j.aTrouve()) {
+                j.envoyer("HINT " + indice());
+            }
+        }
     }
 
-    /** Ligne "PLAYERS pseudo,score,drapeaux;..."  drapeaux : H = hôte, D = dessine, G = a trouvé. */
+    // ex : "maison" avec le A visible -> "_ A _ _ _ _"
+    private String indice() {
+        String res = "";
+        for (int i = 0; i < mot.length(); i++) {
+            if (i > 0) {
+                res += " ";
+            }
+            if (lettresVisibles[i]) {
+                res += Character.toUpperCase(mot.charAt(i));
+            } else {
+                res += "_";
+            }
+        }
+        return res;
+    }
+
+    // enlève majuscules, accents, tirets et espaces pour comparer les réponses
+    // ex : "Arc en ciel" et "arc-en-ciel" donnent la même chose
+    static String normaliser(String s) {
+        s = s.toLowerCase().replace("œ", "oe").replace("æ", "ae");
+        s = Normalizer.normalize(s, Normalizer.Form.NFD);
+        s = s.replaceAll("\\p{M}", "");        // enlève les accents
+        return s.replaceAll("[^a-z0-9]", "");  // garde seulement lettres et chiffres
+    }
+
+    // distance de Levenshtein : nombre de lettres à changer pour passer de a à b
+    static int distance(String a, String b) {
+        int[][] d = new int[a.length() + 1][b.length() + 1];
+        for (int i = 0; i <= a.length(); i++) {
+            d[i][0] = i;
+        }
+        for (int j = 0; j <= b.length(); j++) {
+            d[0][j] = j;
+        }
+        for (int i = 1; i <= a.length(); i++) {
+            for (int j = 1; j <= b.length(); j++) {
+                int cout = (a.charAt(i - 1) == b.charAt(j - 1)) ? 0 : 1;
+                d[i][j] = Math.min(Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1), d[i - 1][j - 1] + cout);
+            }
+        }
+        return d[a.length()][b.length()];
+    }
+
+    // format : PLAYERS pseudo,score,drapeaux;...   (H = hôte, D = dessine, G = a trouvé)
     private void envoyerJoueurs() {
-        StringBuilder sb = new StringBuilder("PLAYERS ");
+        String ligne = "PLAYERS ";
         boolean premier = true;
         for (Joueur j : joueurs.values()) {
-            if (!premier) sb.append(';');
+            if (!premier) {
+                ligne += ";";
+            }
             premier = false;
-            String drapeaux = (j.pseudo.equals(hote) ? "H" : "")
-                + (j.pseudo.equals(dessinateur) && phase != Phase.FIN_PARTIE ? "D" : "")
-                + (j.trouve ? "G" : "");
-            sb.append(j.pseudo).append(',').append(j.score).append(',').append(drapeaux.isEmpty() ? "-" : drapeaux);
+            String drapeaux = "";
+            if (j.getPseudo().equals(hote)) {
+                drapeaux += "H";
+            }
+            if (j.getPseudo().equals(dessinateur) && phase != Phase.FIN_PARTIE) {
+                drapeaux += "D";
+            }
+            if (j.aTrouve()) {
+                drapeaux += "G";
+            }
+            if (drapeaux.isEmpty()) {
+                drapeaux = "-";
+            }
+            ligne += j.getPseudo() + "," + j.getScore() + "," + drapeaux;
         }
-        diffuser(sb.toString());
+        diffuser(ligne);
     }
 
     private void diffuser(String ligne) {
-        for (Joueur j : joueurs.values()) j.canal.envoyer(ligne);
+        for (Joueur j : joueurs.values()) {
+            j.envoyer(ligne);
+        }
     }
 
     private void diffuserSauf(String pseudo, String ligne) {
         for (Joueur j : joueurs.values()) {
-            if (!j.pseudo.equals(pseudo)) j.canal.envoyer(ligne);
+            if (!j.getPseudo().equals(pseudo)) {
+                j.envoyer(ligne);
+            }
         }
     }
 
     private void envoyerA(String pseudo, String ligne) {
         Joueur j = joueurs.get(pseudo);
-        if (j != null) j.canal.envoyer(ligne);
+        if (j != null) {
+            j.envoyer(ligne);
+        }
     }
 }

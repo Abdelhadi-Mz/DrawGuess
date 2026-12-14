@@ -140,6 +140,7 @@ DrawGuess/
 │   │   ├── Serveur.java         Point d'entrée : accepte les connexions, pool de threads
 │   │   ├── ClientHandler.java   Un joueur : thread de lecture + thread d'écriture, vérification des commandes
 │   │   ├── Jeu.java             État partagé de la partie, règles, scores, thread horloge
+│   │   ├── Joueur.java          Un joueur : pseudo, score, a trouvé ou non
 │   │   └── Mots.java            Liste des mots à dessiner
 │   └── client/
 │       ├── DrawGuess.java       Point d'entrée : fenêtre (connexion, joueurs, dessin, chat, écrans de phase)
@@ -155,8 +156,8 @@ Le client et le serveur ne dépendent l'un de l'autre que par le package `commun
 
 | Package | Classes | Lignes |
 |---|---|---|
-| `commun` | 1 | ≈ 30 |
-| `serveur` | 4 | ≈ 700 |
+| `commun` | 1 | ≈ 20 |
+| `serveur` | 5 | ≈ 870 |
 | `client` | 4 | ≈ 1 500 |
 
 ---
@@ -235,7 +236,7 @@ Avec **N joueurs**, le serveur utilise **2N + 2 threads** : `main`, l'horloge, e
 | Une exception dans la tâche répétée l'arrêterait pour toujours | `tick()` attrape les exceptions | `Jeu` |
 | Swing n'est pas thread-safe | Le thread réseau ne touche jamais l'interface : il passe chaque ligne à l'EDT avec `SwingUtilities.invokeLater` | `Client` |
 | L'interface ne doit jamais attendre le réseau | Les envois passent par un `ExecutorService` à un seul thread (l'ordre des traits est conservé) | `Client` |
-| Le dernier message (ex. une erreur) doit partir avant la fermeture | Marqueur `FIN` déposé dans la file, `join(1000)` sur le thread d'écriture, puis fermeture du socket | `ClientHandler` |
+| Un message d'erreur (pseudo refusé) doit arriver avant la fermeture | Il est envoyé directement avec `flush()`, sans passer par la file | `ClientHandler` |
 | Envoyer un réseau par trait serait lent | Le thread d'écriture ne vide le tampon (`flush`) que lorsque la file est vide : les traits en rafale partent groupés | `ClientHandler` |
 
 ### Extraits
@@ -249,11 +250,14 @@ horloge.scheduleAtFixedRate(this::tick, 1, 1, TimeUnit.SECONDS);
 
 // ClientHandler : envoyer ne bloque jamais
 public void envoyer(String ligne) {
-    if (!file.offer(ligne)) fermer();   // file pleine : joueur bloqué
+    boolean ok = file.offer(ligne);
+    if (!ok) {
+        fermer();   // file pleine : le joueur ne lit plus rien
+    }
 }
 
 // Client : le réseau passe la main au thread Swing
-SwingUtilities.invokeLater(() -> fenetre.recevoir(this, ligne));
+SwingUtilities.invokeLater(() -> fenetre.recevoir(this, message));
 ```
 
 ---

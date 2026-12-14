@@ -9,10 +9,8 @@ import java.awt.geom.RoundRectangle2D;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
-/** Couleurs, polices et composants dessinés à la main (style « DrawGuess »). */
-final class Theme {
-    private Theme() {
-    }
+// Les couleurs, les polices et les composants Swing personnalisés (boutons arrondis, etc.)
+public class Theme {
 
     static final Color BLEU = new Color(0x4263EB);
     static final Color BLEU_FONCE = new Color(0x364FC7);
@@ -57,7 +55,7 @@ final class Theme {
         return l;
     }
 
-    /** Panneau aux coins arrondis. */
+    // panneau avec des coins arrondis
     static class Carte extends JPanel {
         private final int rayon;
         private Color fond;
@@ -83,7 +81,7 @@ final class Theme {
         }
     }
 
-    /** Bouton plat arrondi. */
+    // bouton arrondi
     static class Bouton extends JButton {
         private final Color fond;
         private final Color survol;
@@ -132,7 +130,7 @@ final class Theme {
         }
     }
 
-    /** Pastille de couleur ou de taille de pinceau, sélectionnable. */
+    // bouton de couleur ou de taille du pinceau
     static class Pastille extends JToggleButton {
         private final Color couleur;
         private final int diametre;   // 0 = carré de couleur, sinon rond de cette taille
@@ -175,7 +173,7 @@ final class Theme {
         }
     }
 
-    /** Champ de saisie arrondi avec texte d'aide. */
+    // champ de texte arrondi avec un texte d'aide quand il est vide
     static class ChampTexte extends JTextField {
         private final String indice;
 
@@ -223,7 +221,7 @@ final class Theme {
         }
     }
 
-    /** Rond coloré avec l'initiale du pseudo. */
+    // rond de couleur avec la première lettre du pseudo
     static class Avatar implements Icon {
         private final String nom;
         private final int taille;
@@ -258,7 +256,7 @@ final class Theme {
         }
     }
 
-    /** Petit crayon (logo, « dessine… »). */
+    // icône de crayon (logo et joueur qui dessine)
     static class Crayon implements Icon {
         private final int s;
         private final Color couleur;
@@ -298,7 +296,7 @@ final class Theme {
         }
     }
 
-    /** Anneau de compte à rebours. */
+    // cercle du chrono
     static class Chrono extends JComponent {
         private int secondes;
         private int total = 1;
@@ -329,7 +327,7 @@ final class Theme {
         }
     }
 
-    /** Panneau qui suit la largeur de la zone de défilement. */
+    // panneau qui prend toute la largeur du JScrollPane
     static class PanneauDefilant extends JPanel implements Scrollable {
         PanneauDefilant(LayoutManager disposition) {
             super(disposition);

@@ -5,10 +5,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-/** Mots à dessiner : un seul mot par entrée (le trait d'union est permis). */
-final class Mots {
-    private Mots() {
-    }
+// La liste des mots à dessiner (un seul mot, les tirets sont acceptés)
+public class Mots {
 
     private static final List<String> LISTE = Arrays.asList(
         // Maison et objets
@@ -36,8 +34,8 @@ final class Mots {
         "football", "basket", "tennis", "piscine", "parachute", "bonhomme-de-neige", "épouvantail"
     );
 
-    /** Tire n mots différents au hasard. */
-    static List<String> tirer(int n) {
+    // renvoie n mots différents pris au hasard
+    public static List<String> tirer(int n) {
         List<String> copie = new ArrayList<>(LISTE);
         Collections.shuffle(copie);
         return new ArrayList<>(copie.subList(0, n));

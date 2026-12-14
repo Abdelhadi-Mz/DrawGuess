@@ -11,7 +11,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.text.*;
 
-/** Fenêtre du jeu DrawGuess : java -cp out drawguess.client.DrawGuess */
+// Fenêtre principale du jeu (c'est elle qu'on lance pour jouer)
 public final class DrawGuess {
     private static final Color[] COULEURS = {
         new Color(0x1B2559), new Color(0x868E96), new Color(0xE03131), new Color(0xF76707),
@@ -23,47 +23,47 @@ public final class DrawGuess {
     private static final int[] TAILLES = {4, 10, 22};
     private static final int TAILLE_GOMME = 30;
 
-    private final JFrame fenetre = new JFrame("DrawGuess");
-    private final CardLayout cartes = new CardLayout();
-    private final JPanel racine = new JPanel(cartes);
+    private JFrame fenetre = new JFrame("DrawGuess");
+    private CardLayout cartes = new CardLayout();
+    private JPanel racine = new JPanel(cartes);
 
     // Écran de connexion
-    private final Theme.ChampTexte champPseudo = new Theme.ChampTexte("Ex : Abdelhadi");
-    private final Theme.ChampTexte champServeur = new Theme.ChampTexte("localhost");
-    private final Theme.Bouton boutonConnexion = Theme.Bouton.principal("Jouer");
-    private final JLabel erreurConnexion = Theme.label(" ", Font.BOLD, 13, Theme.ROUGE);
+    private Theme.ChampTexte champPseudo = new Theme.ChampTexte("Ex : Abdelhadi");
+    private Theme.ChampTexte champServeur = new Theme.ChampTexte("localhost");
+    private Theme.Bouton boutonConnexion = Theme.Bouton.principal("Jouer");
+    private JLabel erreurConnexion = Theme.label(" ", Font.BOLD, 13, Theme.ROUGE);
 
     // Écran de jeu
-    private final JLabel labelManche = Theme.label("Salon", Font.BOLD, 13, Theme.BLEU_FONCE);
-    private final JLabel labelMot = Theme.label("En attente…", Font.BOLD, 28, Theme.NUIT);
-    private final JLabel labelSousMot = Theme.label(" ", Font.BOLD, 12, Theme.TEXTE_DOUX);
-    private final Theme.Chrono chrono = new Theme.Chrono();
-    private final JLabel labelChrono = Theme.label("–", Font.BOLD, 22, Theme.NUIT);
-    private final JLabel labelSousChrono = Theme.label("Chrono", Font.BOLD, 12, Theme.TEXTE_DOUX);
-    private final JPanel listeJoueurs = new JPanel();
-    private final JLabel titreJoueurs = Theme.label("Joueurs", Font.BOLD, 16, Theme.NUIT);
-    private final PanneauDessin dessin = new PanneauDessin();
-    private final JPanel voile = new JPanel(new GridBagLayout()) {
+    private JLabel labelManche = Theme.label("Salon", Font.BOLD, 13, Theme.BLEU_FONCE);
+    private JLabel labelMot = Theme.label("En attente…", Font.BOLD, 28, Theme.NUIT);
+    private JLabel labelSousMot = Theme.label(" ", Font.BOLD, 12, Theme.TEXTE_DOUX);
+    private Theme.Chrono chrono = new Theme.Chrono();
+    private JLabel labelChrono = Theme.label("–", Font.BOLD, 22, Theme.NUIT);
+    private JLabel labelSousChrono = Theme.label("Chrono", Font.BOLD, 12, Theme.TEXTE_DOUX);
+    private JPanel listeJoueurs = new JPanel();
+    private JLabel titreJoueurs = Theme.label("Joueurs", Font.BOLD, 16, Theme.NUIT);
+    private PanneauDessin dessin = new PanneauDessin();
+    private JPanel voile = new JPanel(new GridBagLayout()) {
         @Override
         protected void paintComponent(Graphics g) {
             g.setColor(new Color(27, 37, 89, 150));
             g.fillRect(0, 0, getWidth(), getHeight());
         }
     };
-    private final CardLayout cartesBarre = new CardLayout();
-    private final JPanel barre = new JPanel(cartesBarre);
-    private final JLabel labelInfoBarre = Theme.label(" ", Font.BOLD, 13, Theme.TEXTE_DOUX);
-    private final ButtonGroup groupeCouleurs = new ButtonGroup();
-    private final ButtonGroup groupeTailles = new ButtonGroup();
-    private final List<Theme.Pastille> pastillesCouleur = new ArrayList<>();
-    private final List<Theme.Pastille> pastillesTaille = new ArrayList<>();
-    private final JTextPane chat = new JTextPane();
-    private final Theme.ChampTexte saisie = new Theme.ChampTexte("Tape ta réponse…");
-    // Gardés d'un affichage à l'autre du voile pour ne pas perdre ce que le dessinateur tape.
-    private final Theme.ChampTexte champMotPerso = new Theme.ChampTexte("Ou écris ton propre mot…");
-    private final JLabel erreurMotPerso = Theme.label(" ", Font.BOLD, 12, Theme.ROUGE);
+    private CardLayout cartesBarre = new CardLayout();
+    private JPanel barre = new JPanel(cartesBarre);
+    private JLabel labelInfoBarre = Theme.label(" ", Font.BOLD, 13, Theme.TEXTE_DOUX);
+    private ButtonGroup groupeCouleurs = new ButtonGroup();
+    private ButtonGroup groupeTailles = new ButtonGroup();
+    private List<Theme.Pastille> pastillesCouleur = new ArrayList<>();
+    private List<Theme.Pastille> pastillesTaille = new ArrayList<>();
+    private JTextPane chat = new JTextPane();
+    private Theme.ChampTexte saisie = new Theme.ChampTexte("Tape ta réponse…");
+    // champ du mot perso (gardé ici pour ne pas perdre le texte quand l'écran se met à jour)
+    private Theme.ChampTexte champMotPerso = new Theme.ChampTexte("Ou écris ton propre mot…");
+    private JLabel erreurMotPerso = Theme.label(" ", Font.BOLD, 12, Theme.ROUGE);
 
-    // État de la partie, tel que le serveur l'a décrit (lu et modifié uniquement sur le thread Swing)
+    // état de la partie (modifié seulement dans le thread Swing)
     private Client client;
     private String monPseudo;
     private boolean enJeu;
@@ -107,7 +107,7 @@ public final class DrawGuess {
         erreurMotPerso.setHorizontalAlignment(SwingConstants.CENTER);
     }
 
-    // ═════════════════════════════ Écran de connexion ═════════════════════════════
+    // ---------- écran de connexion ----------
 
     private JPanel ecranConnexion() {
         JPanel fond = new JPanel(new GridBagLayout());
@@ -177,12 +177,12 @@ public final class DrawGuess {
         erreurConnexion.setText(" ");
         boutonConnexion.setEnabled(false);
         boutonConnexion.setText("Connexion…");
-        if (client != null) client.fermer();
+        if (client != null) client.deconnecter();
         client = new Client(this);
         client.connecter(hoteServeur, port, pseudo);
     }
 
-    // ═════════════════════════════ Écran de jeu ═════════════════════════════
+    // ---------- écran de jeu ----------
 
     private JPanel ecranJeu() {
         JPanel ecran = new JPanel(new BorderLayout(0, 12));
@@ -268,7 +268,7 @@ public final class DrawGuess {
         Theme.Carte carte = new Theme.Carte(new BorderLayout(), 16, Theme.BLANC);
         carte.setBorder(new EmptyBorder(8, 8, 0, 8));
 
-        // Le voile (messages, choix du mot…) est posé par-dessus la feuille de dessin.
+        // le "voile" (salon, choix du mot, podium...) est affiché par-dessus le dessin
         JPanel scene = new JPanel(null) {
             @Override
             public boolean isOptimizedDrawingEnabled() {
@@ -290,7 +290,7 @@ public final class DrawGuess {
         });
         carte.add(scene, BorderLayout.CENTER);
 
-        // Barre d'outils (dessinateur) ou message d'information (les autres)
+        // barre d'outils pour le dessinateur, ou un petit message pour les autres
         JPanel outils = new JPanel(new BorderLayout());
         outils.setOpaque(false);
         JPanel gauche = new JPanel(new FlowLayout(FlowLayout.LEFT, 1, 0));
@@ -396,7 +396,7 @@ public final class DrawGuess {
         appliquerOutil();
     }
 
-    // ═════════════════════════════ Messages du serveur (thread Swing) ═════════════════════════════
+    // ---------- messages reçus du serveur (appelé dans le thread Swing) ----------
 
     public void recevoir(Client source, String ligne) {
         if (source != client) return;
@@ -469,7 +469,7 @@ public final class DrawGuess {
                 majVoile();
                 break;
             default:
-                break;   // commande inconnue : ignorée
+                break;   // commande inconnue
         }
     }
 
@@ -622,7 +622,7 @@ public final class DrawGuess {
         labelInfoBarre.setText(info);
     }
 
-    // ───────────────────────────── Liste des joueurs ─────────────────────────────
+    // ---------- liste des joueurs ----------
 
     private void majJoueurs() {
         listeJoueurs.removeAll();
@@ -674,7 +674,7 @@ public final class DrawGuess {
         return ligne;
     }
 
-    // ───────────────────────────── Voile au-dessus du dessin ─────────────────────────────
+    // ---------- voile au-dessus du dessin ----------
 
     private void majVoile() {
         voile.removeAll();
@@ -794,7 +794,7 @@ public final class DrawGuess {
             for (int i = 0; i < Math.min(entrees.length, 5); i++) {
                 String[] p = entrees[i].split(",");
                 if (p.length < 2) continue;
-                // Même score = même place (égalité).
+                // même score = même place
                 int place = p[1].equals(scorePrecedent) ? rangPrecedent : i + 1;
                 rangPrecedent = place;
                 scorePrecedent = p[1];
@@ -816,7 +816,7 @@ public final class DrawGuess {
         return boite("Partie terminée !", "Classement final", lignes);
     }
 
-    /** Petite carte blanche centrée : titre, gros texte, puis un contenu optionnel. */
+    // petite carte blanche au milieu : un titre, un gros texte et un contenu en dessous
     private JComponent boite(String titre, String texte, JComponent bas) {
         Theme.Carte carte = new Theme.Carte(null, 22, Theme.BLANC);
         carte.setLayout(new BoxLayout(carte, BoxLayout.Y_AXIS));
@@ -836,7 +836,7 @@ public final class DrawGuess {
         return carte;
     }
 
-    // ───────────────────────────── Réponses (chat) ─────────────────────────────
+    // ---------- réponses (chat) ----------
 
     private void chatMessage(String nom, String texte, boolean entreTrouveurs) {
         SimpleAttributeSet styleNom = style(Font.BOLD, Theme.couleurPour(nom), null);
