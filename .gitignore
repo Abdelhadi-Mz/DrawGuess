@@ -1,0 +1,8 @@
+# Fichiers compilés (régénérés par lancer.bat / javac)
+classes/
+*.class
+
+# Éditeurs
+.vscode/
+.idea/
+*.iml
