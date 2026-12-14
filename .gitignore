@@ -1,8 +1,12 @@
-# Fichiers compilés (régénérés par lancer.bat / javac)
+# Fichiers compilés (régénérés par compiler.bat ou javac)
+out/
 classes/
 *.class
 
-# Éditeurs
+# Éditeurs et IDE
 .vscode/
 .idea/
 *.iml
+.settings/
+.project
+.classpath

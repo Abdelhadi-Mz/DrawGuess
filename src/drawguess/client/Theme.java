@@ -1,3 +1,5 @@
+package drawguess.client;
+
 import java.awt.*;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;

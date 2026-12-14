@@ -1,3 +1,7 @@
+package drawguess.serveur;
+
+import drawguess.commun.Protocole;
+
 import java.io.*;
 import java.net.Socket;
 import java.util.concurrent.BlockingQueue;
@@ -141,10 +145,10 @@ public class ClientHandler implements Runnable {
         String[] p = reste.trim().split(" ");
         if (p.length != 6 || !p[4].matches("[0-9A-Fa-f]{6}")) return null;
         try {
-            int x1 = borner(Integer.parseInt(p[0]), Jeu.LARGEUR);
-            int y1 = borner(Integer.parseInt(p[1]), Jeu.HAUTEUR);
-            int x2 = borner(Integer.parseInt(p[2]), Jeu.LARGEUR);
-            int y2 = borner(Integer.parseInt(p[3]), Jeu.HAUTEUR);
+            int x1 = borner(Integer.parseInt(p[0]), Protocole.LARGEUR);
+            int y1 = borner(Integer.parseInt(p[1]), Protocole.HAUTEUR);
+            int x2 = borner(Integer.parseInt(p[2]), Protocole.LARGEUR);
+            int y2 = borner(Integer.parseInt(p[3]), Protocole.HAUTEUR);
             int taille = Math.max(1, Math.min(60, Integer.parseInt(p[5])));
             return "DRAW " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + p[4].toUpperCase() + " " + taille;
         } catch (NumberFormatException e) {

@@ -1,3 +1,7 @@
+package drawguess.serveur;
+
+import drawguess.commun.Protocole;
+
 import java.text.Normalizer;
 import java.util.*;
 import java.util.concurrent.Executors;
@@ -17,14 +21,11 @@ public class Jeu {
     enum Phase { LOBBY, CHOIX, DESSIN, FIN_TOUR, FIN_PARTIE }
 
     static final int MANCHES = 3;            // chaque joueur dessine une fois par manche
-    static final int JOUEURS_MIN = 2;
     static final int DUREE_CHOIX = 15;       // secondes
     static final int DUREE_DESSIN = 80;
     static final int DUREE_FIN_TOUR = 6;
     static final int DUREE_FIN_PARTIE = 12;
-    static final int TRAITS_MAX = 30000;
-    static final int LARGEUR = 1000;         // taille logique du dessin, la même sur tous les écrans
-    static final int HAUTEUR = 700;     // historique gardé pour ceux qui arrivent en cours de tour
+    static final int TRAITS_MAX = 30000;     // historique gardé pour ceux qui arrivent en cours de tour
 
     private static final class Joueur {
         final String pseudo;
@@ -87,7 +88,7 @@ public class Jeu {
         }
         diffuser("SYS " + pseudo + " a quitté la partie.");
 
-        if (phase != Phase.LOBBY && joueurs.size() < JOUEURS_MIN) {
+        if (phase != Phase.LOBBY && joueurs.size() < Protocole.JOUEURS_MIN) {
             retourLobby("Pas assez de joueurs : retour à la salle d'attente.");
         } else if (pseudo.equals(dessinateur) && (phase == Phase.CHOIX || phase == Phase.DESSIN)) {
             finTour("Le dessinateur est parti.");
@@ -101,8 +102,8 @@ public class Jeu {
 
     public synchronized void demarrer(String pseudo) {
         if (!pseudo.equals(hote) || phase != Phase.LOBBY) return;
-        if (joueurs.size() < JOUEURS_MIN) {
-            envoyerA(pseudo, "SYS Il faut au moins " + JOUEURS_MIN + " joueurs pour commencer.");
+        if (joueurs.size() < Protocole.JOUEURS_MIN) {
+            envoyerA(pseudo, "SYS Il faut au moins " + Protocole.JOUEURS_MIN + " joueurs pour commencer.");
             return;
         }
         for (Joueur j : joueurs.values()) j.score = 0;
@@ -127,7 +128,7 @@ public class Jeu {
             return;
         }
         String m = saisi.strip().toLowerCase(Locale.ROOT);
-        if (!motValide(m)) {
+        if (!Protocole.motValide(m)) {
             envoyerA(pseudo, "CUSTOMERR Un seul mot de 3 à 20 lettres (tirets permis, ex. arc-en-ciel).");
             return;
         }
@@ -141,11 +142,6 @@ public class Jeu {
         motsPerso = actif;
         diffuser("OPTION PERSO " + (actif ? 1 : 0));
         diffuser("SYS Mots personnalisés " + (actif ? "activés" : "désactivés") + " par l'hôte.");
-    }
-
-    /** Lettres seulement (accents compris), 3 à 20 caractères, tirets entre les morceaux. */
-    static boolean motValide(String m) {
-        return m.length() >= 3 && m.length() <= 20 && m.matches("\\p{L}+(-\\p{L}+)*");
     }
 
     /** Un trait du dessinateur : on le garde (pour les retardataires) et on l'envoie aux autres. */
@@ -243,7 +239,7 @@ public class Jeu {
     // ───────────────────────────── Enchaînement des phases ─────────────────────────────
 
     private void tourSuivant() {
-        if (joueurs.size() < JOUEURS_MIN) {
+        if (joueurs.size() < Protocole.JOUEURS_MIN) {
             retourLobby("Pas assez de joueurs : retour à la salle d'attente.");
             return;
         }

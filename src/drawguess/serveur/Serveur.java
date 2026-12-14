@@ -1,3 +1,7 @@
+package drawguess.serveur;
+
+import drawguess.commun.Protocole;
+
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -9,12 +13,11 @@ import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Lance le serveur DrawGuess : java Serveur [port] */
+/** Lance le serveur DrawGuess : java -cp out drawguess.serveur.Serveur [port] */
 public class Serveur {
-    public static final int PORT = 5000;
 
     public static void main(String[] args) throws IOException {
-        int port = args.length > 0 ? Integer.parseInt(args[0]) : PORT;
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : Protocole.PORT;
         Jeu jeu = new Jeu();   // démarre aussi le thread horloge
         // Pool de threads : un thread de lecture par joueur connecté.
         ExecutorService pool = Executors.newCachedThreadPool();

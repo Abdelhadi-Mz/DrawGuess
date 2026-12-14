@@ -1,3 +1,7 @@
+package drawguess.client;
+
+import drawguess.commun.Protocole;
+
 import java.awt.*;
 import java.awt.font.TextAttribute;
 import java.awt.image.BufferedImage;
@@ -7,7 +11,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.text.*;
 
-/** Fenêtre du jeu DrawGuess : java DrawGuess */
+/** Fenêtre du jeu DrawGuess : java -cp out drawguess.client.DrawGuess */
 public final class DrawGuess {
     private static final Color[] COULEURS = {
         new Color(0x1B2559), new Color(0x868E96), new Color(0xE03131), new Color(0xF76707),
@@ -158,7 +162,7 @@ public final class DrawGuess {
         String adresse = champServeur.getText().trim();
         if (adresse.isEmpty()) adresse = "localhost";
         String hoteServeur = adresse;
-        int port = Serveur.PORT;
+        int port = Protocole.PORT;
         int deuxPoints = adresse.lastIndexOf(':');
         if (deuxPoints > 0) {
             hoteServeur = adresse.substring(0, deuxPoints);
@@ -706,12 +710,12 @@ public final class DrawGuess {
     private JComponent voileSalon() {
         boolean jeSuisHote = monPseudo != null && monPseudo.equals(hote);
         String detail = nbJoueurs + (nbJoueurs > 1 ? " joueurs connectés" : " joueur connecté")
-            + (nbJoueurs < Jeu.JOUEURS_MIN ? " · il en faut au moins " + Jeu.JOUEURS_MIN : "");
+            + (nbJoueurs < Protocole.JOUEURS_MIN ? " · il en faut au moins " + Protocole.JOUEURS_MIN : "");
         String etatPerso = "Mots personnalisés : " + (motsPerso ? "activés" : "désactivés");
         JPanel bas = colonne();
         if (jeSuisHote) {
             Theme.Bouton lancer = Theme.Bouton.principal("Lancer la partie");
-            lancer.setEnabled(nbJoueurs >= Jeu.JOUEURS_MIN);
+            lancer.setEnabled(nbJoueurs >= Protocole.JOUEURS_MIN);
             lancer.addActionListener(e -> client.envoyer("START"));
             Theme.Bouton option = Theme.Bouton.clair(etatPerso);
             option.setFont(Theme.police(Font.BOLD, 12));
@@ -757,7 +761,7 @@ public final class DrawGuess {
 
     private void envoyerMotPerso() {
         String mot = champMotPerso.getText().trim();
-        if (!Jeu.motValide(mot.toLowerCase())) {
+        if (!Protocole.motValide(mot.toLowerCase())) {
             erreurMotPerso.setText("Un seul mot de 3 à 20 lettres (tirets permis).");
             return;
         }
@@ -785,15 +789,21 @@ public final class DrawGuess {
         Color[] medailles = {new Color(0xFAB005), new Color(0xADB5BD), new Color(0xD9480F)};
         if (podium != null) {
             String[] entrees = podium.split(";");
+            int rangPrecedent = 0;
+            String scorePrecedent = null;
             for (int i = 0; i < Math.min(entrees.length, 5); i++) {
                 String[] p = entrees[i].split(",");
                 if (p.length < 2) continue;
+                // Même score = même place (égalité).
+                int place = p[1].equals(scorePrecedent) ? rangPrecedent : i + 1;
+                rangPrecedent = place;
+                scorePrecedent = p[1];
                 JPanel l = new JPanel(new BorderLayout(10, 0));
                 l.setOpaque(false);
                 l.setBorder(new EmptyBorder(4, 0, 4, 0));
-                JLabel rang = Theme.label(String.valueOf(i + 1), Font.BOLD, 14, Theme.BLANC);
+                JLabel rang = Theme.label(String.valueOf(place), Font.BOLD, 14, Theme.BLANC);
                 rang.setHorizontalAlignment(SwingConstants.CENTER);
-                Theme.Carte rond = new Theme.Carte(new BorderLayout(), 28, i < 3 ? medailles[i] : Theme.BLEU_BORD);
+                Theme.Carte rond = new Theme.Carte(new BorderLayout(), 28, place <= 3 ? medailles[place - 1] : Theme.BLEU_BORD);
                 rond.setPreferredSize(new Dimension(28, 28));
                 rond.add(rang);
                 l.add(rond, BorderLayout.WEST);

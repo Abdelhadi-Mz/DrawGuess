@@ -1,3 +1,7 @@
+package drawguess.client;
+
+import drawguess.commun.Protocole;
+
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -6,13 +10,13 @@ import java.util.function.Consumer;
 import javax.swing.JComponent;
 
 /**
- * La feuille de dessin. Le dessin est gardé dans une image de taille fixe (Jeu.LARGEUR × Jeu.HAUTEUR)
+ * La feuille de dessin. Le dessin est gardé dans une image de taille fixe (Protocole.LARGEUR × Protocole.HAUTEUR)
  * et affiché à l'échelle de la fenêtre : les coordonnées envoyées sont donc les mêmes pour tous,
  * quelle que soit la taille de l'écran de chacun.
  */
 class PanneauDessin extends JComponent {
-    private static final int L = Jeu.LARGEUR;
-    private static final int H = Jeu.HAUTEUR;
+    private static final int L = Protocole.LARGEUR;
+    private static final int H = Protocole.HAUTEUR;
 
     private final BufferedImage image = new BufferedImage(L, H, BufferedImage.TYPE_INT_RGB);
     private Consumer<String> envoi = ligne -> { };
