@@ -15,7 +15,7 @@ Un joueur dessine un mot secret, les autres le devinent en temps réel dans le c
 |---|---|
 | **Module** | Programmation Java |
 | **Formation** | Master ISI — Université Cadi Ayyad, Marrakech |
-| **Encadrant** | Pr. X |
+| **Encadrant** | Pr. Essaid El Bachari |
 | **Année** | 2026-2027 |
 | **Réalisé par** | El Mezouari Abdelhadi · Mounir Akgi |
 
