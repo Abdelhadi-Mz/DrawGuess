@@ -7,8 +7,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-dir /s /b src\*.java > "%TEMP%\drawguess-sources.txt"
-javac -encoding UTF-8 -d out @"%TEMP%\drawguess-sources.txt"
+javac -encoding UTF-8 -d out src\drawguess\commun\*.java src\drawguess\serveur\*.java src\drawguess\client\*.java
 if errorlevel 1 (
   echo Erreur de compilation.
   pause
